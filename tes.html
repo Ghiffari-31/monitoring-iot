@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Monitoring Irigasi</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#10b981',
+                        danger: '#ef4444',
+                        warning: '#f59e0b',
+                        dark: '#0f172a',
+                        darker: '#020617',
+                        card: '#1e293b',
+                        light: '#f8fafc',
+                        lightcard: '#ffffff'
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'bounce-slow': 'bounce 2s infinite'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .light .glass {
+            background: rgba(255,255,255,0.8);
+            border: 1px solid rgba(0,0,0,0.05);
+        }
+        .progress-ring {
+            transform: rotate(-90deg);
+        }
+        .progress-ring-circle {
+            transition: stroke-dashoffset 0.5s ease;
+        }
+        
+        /* CSS Grid Layout dengan Areas */
+        .grid-container {
+            display: grid;
+            grid-template-columns: 260px 1fr 1.5fr;
+            grid-template-rows: 1fr auto auto;
+            grid-template-areas: 
+                "nav control monitoring"
+                "nav schedule chart"
+                "nav history history";
+            gap: 20px;
+            min-height: 100vh;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+        .area-chart { grid-area: chart; }
+        .area-schedule { grid-area: schedule; }
+        
+        /* Area assignments */
+        .area-nav {
+            grid-area: nav;
+        }
+        
+        .area-control {
+            grid-area: control;
+        }
+        
+        .area-monitoring {
+            grid-area: monitoring;
+        }
+        
+        .area-history {
+            grid-area: history;
+        }
+        
+        /* Responsive untuk tablet */
+        @media (max-width: 1200px) {
+            .grid-container {
+                grid-template-columns: 240px 1fr;
+                grid-template-areas: 
+                    "nav control"
+                    "nav monitoring"
+                    "nav schedule"
+                    "nav chart"
+                    "nav history";
+                height: auto;
+                min-height: 100vh;
+            }
+        }
+        @media (max-width: 768px) {
+            .grid-container {
+                grid-template-columns: 1fr;
+                grid-template-areas: 
+                    "nav" "monitoring" "control"
+                    "schedule" "chart" "history";
+                height: auto;
+            }
+        }
+
+        /* Toast Notifications */
+        .toast-container { position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+        .toast { padding: 14px 20px; border-radius: 14px; color: #fff; font-size: 14px; display: flex; align-items: center; gap: 10px; animation: toastIn 0.4s ease; min-width: 280px; backdrop-filter: blur(10px); box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
+        .toast.success { background: rgba(16,185,129,0.9); }
+        .toast.warning { background: rgba(245,158,11,0.9); }
+        .toast.danger { background: rgba(239,68,68,0.9); }
+        .toast.info { background: rgba(59,130,246,0.9); }
+        .toast.hide { animation: toastOut 0.3s ease forwards; }
+        @keyframes toastIn { from { transform: translateX(120%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        @keyframes toastOut { from { transform: translateX(0); opacity: 1; } to { transform: translateX(120%); opacity: 0; } }
+        
+        .history-item {
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            padding: 12px 0;
+        }
+        .history-item:last-child {
+            border-bottom: none;
+        }
+
+        /* Light Mode Overrides */
+        .light .history-item {
+            border-bottom-color: rgba(0,0,0,0.05);
+        }
+        .light .text-slate-200,
+        .light .text-slate-300,
+        .light .text-slate-400,
+        .light .text-slate-500 {
+            color: #475569 !important;
+        }
+        .light .text-slate-200.font-semibold,
+        .light .text-slate-300.font-semibold {
+            color: #1e293b !important;
+        }
+        .light input.text-white {
+            color: #0f172a !important;
+        }
+        .light .bg-slate-800\/30,
+        .light .bg-slate-800\/50 {
+            background-color: rgba(241, 245, 249, 0.8) !important;
+        }
+        .light .bg-slate-700\/50 {
+            background-color: rgba(226, 232, 240, 0.8) !important;
+        }
+        .light #autoToggle.bg-slate-700 {
+            background-color: #cbd5e1 !important;
+        }
+        .light .hover\:bg-slate-700\/50:hover {
+            background-color: rgba(226, 232, 240, 1) !important;
+        }
+        .light .hover\:bg-slate-600:hover {
+            background-color: rgba(203, 213, 225, 1) !important;
+        }
+        .light .border-slate-700\/50 {
+            border-color: rgba(226, 232, 240, 1) !important;
+        }
+        .light .border-slate-600 {
+            border-color: rgba(203, 213, 225, 1) !important;
+        }
+        .light .text-slate-700\/30 {
+            color: #e2e8f0 !important;
+        }
+    </style>
+</head>
+<body class="bg-darker text-white min-h-screen transition-colors duration-300">
+
+    <div class="grid-container">
+        
+        <!-- Area Navigasi (Kiri) -->
+        <div class="area-nav glass rounded-3xl p-6 flex flex-col h-full">
+            <div class="mb-8">
+                <h1 class="text-2xl font-semibold">
+                    MungkungWaterer</h1>
+                <p class="text-slate-400 text-sm mt-1">Sistem Irigasi Pintar</p>
+            </div>
+            
+            <nav class="flex-1 space-y-2">
+                <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/20 text-primary font-medium">
+                    <span>📊</span> Dashboard
+                </a>
+            </nav>
+            
+            <div class="mt-auto pt-6 border-t border-slate-700/50">
+                <button onclick="toggleTheme()" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-slate-700/50 text-slate-300 transition-colors w-full text-left">
+                    <span id="themeIcon">🌙</span> 
+                    <span id="themeText">Mode Gelap</span>
+                </button>
+                <div class="text-xs text-slate-500 mt-4 text-center">
+                    <span id="lastUpdate">Belum update</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Area Kontrol (Tengah Atas) -->
+        <div class="area-control glass rounded-3xl p-6 flex flex-col justify-between h-full">
+            <div>
+                <h2 class="text-lg font-semibold text-slate-300 mb-6">Kontrol Manual</h2>
+                
+                <!-- Auto Toggle -->
+                <div class="bg-slate-800/30 rounded-2xl p-4 mb-6">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <div class="font-semibold text-sm">Mode Otomatis</div>
+                            <div class="text-xs text-slate-400 mt-1">Siram otomatis kalo tanah kering</div>
+                        </div>
+                        <button id="autoToggle" onclick="toggleAuto()" 
+                                class="relative w-14 h-7 rounded-full bg-slate-700 transition-colors duration-300 flex-shrink-0">
+                            <div id="toggleDot" class="absolute top-0.5 left-0.5 w-6 h-6 bg-white rounded-full transition-transform duration-300 shadow-md"></div>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Setup Duration -->
+                <div class="bg-slate-800/30 rounded-2xl p-4 mb-6">
+                    <div class="font-semibold text-sm mb-2 text-slate-300">Durasi Siram (detik)</div>
+                    <div class="flex items-center gap-2">
+                        <input type="number" id="durationInput" min="1" max="60" class="w-full bg-slate-700/50 border border-slate-600 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-primary transition-colors">
+                        <button onclick="setDuration()" class="px-4 py-2 bg-primary hover:bg-primary/80 text-white rounded-xl text-sm font-medium transition-colors">Simpan</button>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Water Button -->
+            <button id="waterBtn" onclick="waterNow()" 
+                    class="w-full py-4 rounded-2xl bg-gradient-to-r from-blue-500 to-cyan-500 hover:from-blue-600 hover:to-cyan-600 text-white font-semibold shadow-lg shadow-blue-500/25 transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                <span class="text-2xl">💧</span>
+                <span>Siram Sekarang</span>
+            </button>
+        </div>
+
+        <!-- Area Monitoring (Kanan Atas - Lebih Besar) -->
+        <div class="area-monitoring glass rounded-3xl p-6 shadow-2xl h-full flex flex-col">
+            <div class="flex justify-between items-start mb-4">
+                <div>
+                    <h2 class="text-lg font-semibold text-slate-200">Status Kelembaban</h2>
+                    <p class="text-slate-400 text-sm">Real-time monitoring</p>
+                </div>
+                <div id="error" class="hidden bg-danger/20 border border-danger/50 text-danger px-3 py-1 rounded-lg text-xs flex items-center gap-2">
+                    <span>💀</span> Disconnect
+                </div>
+            </div>
+            
+            <div class="relative flex justify-center items-center py-2 flex-1">
+                <!-- SVG Progress Ring -->
+                <svg class="w-50 h-48 progress-ring" viewBox="0 0 120 120">
+                    <circle cx="60" cy="60" r="54" fill="none" stroke="currentColor" stroke-width="8" 
+                            class="text-slate-700/30"/>
+                    <circle id="progressCircle" cx="60" cy="60" r="54" fill="none" stroke="url(#gradient)" 
+                            stroke-width="8" stroke-linecap="round" stroke-dasharray="339.292" 
+                            stroke-dashoffset="339.292" class="progress-ring-circle"/>
+                    <defs>
+                        <linearGradient id="gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" style="stop-color:#ef4444"/>
+                            <stop offset="50%" style="stop-color:#f59e0b"/>
+                            <stop offset="100%" style="stop-color:#10b92c"/>
+                        </linearGradient>
+                    </defs>
+                </svg>
+                
+                <!-- Center Text -->
+                <div class="absolute text-center">
+                    <div id="moisture" class="text-5xl font-bold">--</div>
+                    <div class="text-slate-400 text-lg mt-1">%</div>
+                    <div id="level" class="mt-2 inline-block px-3 py-1 rounded-full bg-slate-700/50 text-sm font-medium">
+                        Loading...
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats Grid - 2 kolom sejajar di bagian bawah -->
+            <div class="grid grid-cols-2 gap-3 mt-auto">
+                <div class="bg-slate-800/50 rounded-2xl p-4 text-center">
+                    <div id="raw" class="text-xl font-bold text-primary">--</div>
+                    <div class="text-xs text-slate-400 mt-1">Nilai RAW Sensor</div>
+                </div>
+                <div class="bg-slate-800/50 rounded-2xl p-4 text-center">
+                    <div id="pump" class="text-xl font-bold text-slate-300">--</div>
+                    <div class="text-xs text-slate-400 mt-1">Status Pompa</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast Notification Container -->
+        <div id="toastContainer" class="toast-container"></div>
+
+        <!-- Area Jadwal Penyiraman (Tengah Bawah) -->
+        <div class="area-schedule glass rounded-3xl p-6 flex flex-col">
+            <h2 class="text-lg font-semibold text-slate-300 mb-4">🕐 Jadwal Siram</h2>
+            <div class="flex items-center gap-2 mb-4">
+                <input type="time" id="scheduleTime" class="flex-1 bg-slate-700/50 border border-slate-600 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-primary transition-colors">
+                <button onclick="addSchedule()" class="px-4 py-2 bg-primary hover:bg-primary/80 text-white rounded-xl text-sm font-medium transition-colors flex-shrink-0">+ Tambah</button>
+            </div>
+            <div id="scheduleList" class="space-y-2 overflow-y-auto flex-1">
+                <div class="text-center text-slate-500 py-4 text-sm">Belum ada jadwal</div>
+            </div>
+            <div class="text-xs text-slate-500 mt-3">Maks 5 jadwal • Timezone WIB</div>
+        </div>
+
+        <!-- Area Chart Kelembaban (Kanan Bawah) -->
+        <div class="area-chart glass rounded-3xl p-6 flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-lg font-semibold text-slate-300">📈 Tren Kelembaban</h2>
+                <button onclick="fetchMoistureLog()" class="text-xs bg-slate-700/50 hover:bg-slate-600 px-3 py-1 rounded-lg transition-colors">🔄 Refresh</button>
+            </div>
+            <div class="flex-1 min-h-[200px]">
+                <canvas id="moistureChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Area History (Bawah, lebar) -->
+        <div class="area-history glass rounded-3xl p-6 h-full overflow-hidden flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-lg font-semibold text-slate-300">📜 Riwayat Penyiraman</h2>
+                <button onclick="fetchHistory()" class="text-xs bg-slate-700/50 hover:bg-slate-600 px-3 py-1 rounded-lg transition-colors">
+                    🔄 Refresh
+                </button>
+            </div>
+            
+            <div id="historyList" class="space-y-1 overflow-y-auto flex-1">
+                <div class="text-center text-slate-500 py-8">
+                    Memuat riwayat...
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        const ESP_IP = '192.168.100.191';
+        let autoMode = false;
+        let historyData = [];
+        let moistureChart = null;
+        let prevLevel = '';
+        let prevPump = false;
+        let wasDisconnected = false;
+
+        // ====== TOAST NOTIFICATIONS ======
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const icons = { success: '✅', warning: '⚠️', danger: '🚨', info: 'ℹ️' };
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.innerHTML = `<span>${icons[type] || ''}</span><span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => { toast.classList.add('hide'); setTimeout(() => toast.remove(), 300); }, 4000);
+        }
+
+        // ====== THEME ======
+        function toggleTheme() {
+            document.body.classList.toggle('light');
+            document.body.classList.toggle('bg-darker');
+            document.body.classList.toggle('bg-light');
+            document.body.classList.toggle('text-white');
+            document.body.classList.toggle('text-slate-800');
+            document.querySelectorAll('.glass').forEach(el => el.classList.toggle('light'));
+            const isLight = document.body.classList.contains('light');
+            document.getElementById('themeIcon').textContent = isLight ? '☀️' : '🌙';
+            document.getElementById('themeText').textContent = isLight ? 'Mode Terang' : 'Mode Gelap';
+            if (moistureChart) updateChartTheme(isLight);
+        }
+
+        function updateChartTheme(isLight) {
+            const color = isLight ? '#334155' : '#94a3b8';
+            moistureChart.options.scales.x.ticks.color = color;
+            moistureChart.options.scales.y.ticks.color = color;
+            moistureChart.options.scales.x.grid.color = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+            moistureChart.options.scales.y.grid.color = isLight ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+            moistureChart.update();
+        }
+
+        // ====== PROGRESS RING ======
+        function updateProgress(percent) {
+            const circle = document.getElementById('progressCircle');
+            const circumference = 339.292;
+            circle.style.strokeDashoffset = circumference - (percent / 100) * circumference;
+        }
+
+        function getLevelColor(level) {
+            if (level.includes('SANGAT KERING')) return 'text-danger bg-danger/20';
+            if (level.includes('KERING')) return 'text-warning bg-warning/20';
+            if (level.includes('BASAH')) return 'text-primary bg-primary/20';
+            return 'text-blue-400 bg-blue-400/20';
+        }
+
+        // ====== FETCH DATA + NOTIFICATIONS ======
+        async function fetchData() {
+            try {
+                const res = await fetch(`http://${ESP_IP}/data`, { mode: 'cors' });
+                const data = await res.json();
+
+                if (wasDisconnected) { showToast('Koneksi tersambung kembali!', 'success'); wasDisconnected = false; }
+                document.getElementById('error').classList.add('hidden');
+
+                document.getElementById('moisture').textContent = data.moisture;
+                updateProgress(data.moisture);
+
+                const levelEl = document.getElementById('level');
+                levelEl.textContent = data.level;
+                levelEl.className = `mt-2 inline-block px-3 py-1 rounded-full text-sm font-medium ${getLevelColor(data.level)}`;
+
+                // Notifikasi perubahan level
+                if (prevLevel && prevLevel !== data.level) {
+                    if (data.level.includes('SANGAT KERING')) showToast(`Tanah SANGAT KERING! (${data.moisture}%)`, 'danger');
+                    else if (data.level.includes('KERING')) showToast(`Tanah kering (${data.moisture}%)`, 'warning');
+                }
+                prevLevel = data.level;
+
+                document.getElementById('raw').textContent = data.raw;
+
+                const pumpEl = document.getElementById('pump');
+                pumpEl.textContent = data.pump ? 'NYIRAM' : 'SIAP';
+                pumpEl.className = `text-xl font-bold ${data.pump ? 'text-primary animate-pulse' : 'text-slate-300'}`;
+
+                // Notifikasi pompa
+                if (data.pump && !prevPump) showToast('💧 Pompa mulai menyiram!', 'info');
+                if (!data.pump && prevPump) showToast('Pompa selesai menyiram', 'success');
+                prevPump = data.pump;
+
+                autoMode = data.auto;
+                const toggle = document.getElementById('autoToggle');
+                const dot = document.getElementById('toggleDot');
+                if (autoMode) {
+                    toggle.classList.remove('bg-slate-700'); toggle.classList.add('bg-primary');
+                    dot.style.transform = 'translateX(28px)';
+                } else {
+                    toggle.classList.add('bg-slate-700'); toggle.classList.remove('bg-primary');
+                    dot.style.transform = 'translateX(0)';
+                }
+
+                const durationInput = document.getElementById('durationInput');
+                if (document.activeElement !== durationInput && data.duration !== undefined) durationInput.value = data.duration;
+                document.getElementById('waterBtn').disabled = data.pump;
+                document.getElementById('lastUpdate').textContent = 'Update: ' + new Date().toLocaleTimeString('id-ID');
+            } catch (e) {
+                document.getElementById('error').classList.remove('hidden');
+                if (!wasDisconnected) { showToast('Koneksi ke ESP32 terputus!', 'danger'); wasDisconnected = true; }
+            }
+        }
+
+        // ====== HISTORY ======
+        async function fetchHistory() {
+            try {
+                const res = await fetch(`http://${ESP_IP}/history`, { mode: 'cors' });
+                const data = await res.json();
+                historyData = data.history || [];
+                renderHistory();
+            } catch (e) {
+                document.getElementById('historyList').innerHTML = '<div class="text-center text-slate-500 py-8">Gagal memuat riwayat</div>';
+            }
+        }
+
+        function getHistoryIcon(type) {
+            if (type === 'auto') return { icon: '🤖', label: 'Penyiraman Otomatis', cls: 'bg-primary/20 text-primary' };
+            if (type === 'schedule') return { icon: '⏰', label: 'Penyiraman Terjadwal', cls: 'bg-amber-500/20 text-amber-400' };
+            return { icon: '💧', label: 'Penyiraman Manual', cls: 'bg-blue-500/20 text-blue-400' };
+        }
+
+        function renderHistory() {
+            const container = document.getElementById('historyList');
+            if (historyData.length === 0) { container.innerHTML = '<div class="text-center text-slate-500 py-8">Belum ada riwayat penyiraman</div>'; return; }
+            container.innerHTML = historyData.slice().reverse().map(item => {
+                const h = getHistoryIcon(item.type);
+                return `<div class="history-item flex justify-between items-center">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-full ${h.cls} flex items-center justify-center flex-shrink-0">${h.icon}</div>
+                        <div class="min-w-0">
+                            <div class="font-medium text-sm truncate">${h.label}</div>
+                            <div class="text-xs text-slate-400">${item.moisture_before}% → ${item.moisture_after}%</div>
+                        </div>
+                    </div>
+                    <div class="text-right flex-shrink-0 ml-2">
+                        <div class="text-xs text-slate-400">${item.time}</div>
+                        <div class="text-xs text-slate-500">${item.date}</div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        // ====== CONTROLS ======
+        async function toggleAuto() {
+            try { await fetch(`http://${ESP_IP}/toggle`); fetchData(); } catch (e) { showToast('Gagal toggle auto', 'danger'); }
+        }
+
+        async function waterNow() {
+            try {
+                document.getElementById('waterBtn').disabled = true;
+                showToast('Mengirim perintah siram...', 'info');
+                await fetch(`http://${ESP_IP}/water`);
+                fetchData();
+                setTimeout(fetchHistory, 3000);
+            } catch (e) { showToast('Gagal menyiram', 'danger'); }
+        }
+
+        async function setDuration() {
+            const duration = document.getElementById('durationInput').value;
+            if (!duration || duration <= 0) return;
+            try {
+                await fetch(`http://${ESP_IP}/set_duration?duration=${duration}`);
+                fetchData();
+                showToast('Durasi berhasil disimpan!', 'success');
+            } catch (e) { showToast('Gagal menyimpan durasi', 'danger'); }
+        }
+
+        // ====== CHART ======
+        function initChart() {
+            const ctx = document.getElementById('moistureChart').getContext('2d');
+            const gradient = ctx.createLinearGradient(0, 0, 0, 250);
+            gradient.addColorStop(0, 'rgba(16,185,129,0.3)');
+            gradient.addColorStop(1, 'rgba(16,185,129,0)');
+            moistureChart = new Chart(ctx, {
+                type: 'line',
+                data: { labels: [], datasets: [{ label: 'Kelembaban %', data: [], borderColor: '#10b981', backgroundColor: gradient, fill: true, tension: 0.4, pointRadius: 3, pointBackgroundColor: '#10b981', borderWidth: 2 }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#94a3b8', maxTicksLimit: 8 }, grid: { color: 'rgba(255,255,255,0.06)' } },
+                        y: { min: 0, max: 100, ticks: { color: '#94a3b8', callback: v => v + '%' }, grid: { color: 'rgba(255,255,255,0.06)' } }
+                    }
+                }
+            });
+        }
+
+        async function fetchMoistureLog() {
+            try {
+                const res = await fetch(`http://${ESP_IP}/moisture_log`, { mode: 'cors' });
+                const data = await res.json();
+                const log = data.log || [];
+                if (moistureChart && log.length > 0) {
+                    moistureChart.data.labels = log.map(e => e.time);
+                    moistureChart.data.datasets[0].data = log.map(e => e.moisture);
+                    moistureChart.update();
+                }
+            } catch (e) { console.log('Chart error:', e); }
+        }
+
+        // ====== SCHEDULER ======
+        async function fetchSchedules() {
+            try {
+                const res = await fetch(`http://${ESP_IP}/get_schedules`, { mode: 'cors' });
+                const data = await res.json();
+                renderSchedules(data.schedules || []);
+            } catch (e) { console.log('Schedule error:', e); }
+        }
+
+        function renderSchedules(list) {
+            const container = document.getElementById('scheduleList');
+            if (list.length === 0) { container.innerHTML = '<div class="text-center text-slate-500 py-4 text-sm">Belum ada jadwal</div>'; return; }
+            container.innerHTML = list.map(s => `
+                <div class="flex items-center justify-between bg-slate-800/30 rounded-xl px-4 py-3">
+                    <div class="flex items-center gap-3">
+                        <span class="text-lg">⏰</span>
+                        <span class="font-semibold text-sm">${s.time}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full ${s.enabled ? 'bg-primary/20 text-primary' : 'bg-slate-600/50 text-slate-400'}">${s.enabled ? 'Aktif' : 'Nonaktif'}</span>
+                    </div>
+                    <button onclick="deleteSchedule(${s.id})" class="text-danger hover:text-red-300 text-sm transition-colors">✕</button>
+                </div>
+            `).join('');
+        }
+
+        async function addSchedule() {
+            const input = document.getElementById('scheduleTime');
+            if (!input.value) { showToast('Pilih waktu dulu!', 'warning'); return; }
+            const [h, m] = input.value.split(':');
+            try {
+                const res = await fetch(`http://${ESP_IP}/add_schedule?hour=${parseInt(h)}&minute=${parseInt(m)}`);
+                if (res.ok) { showToast(`Jadwal ${input.value} ditambahkan!`, 'success'); input.value = ''; fetchSchedules(); }
+                else { const txt = await res.text(); showToast(txt === 'max schedules reached' ? 'Maksimal 5 jadwal!' : 'Gagal menambah jadwal', 'warning'); }
+            } catch (e) { showToast('Gagal menambah jadwal', 'danger'); }
+        }
+
+        async function deleteSchedule(id) {
+            try {
+                await fetch(`http://${ESP_IP}/delete_schedule?id=${id}`);
+                showToast('Jadwal dihapus', 'success');
+                fetchSchedules();
+            } catch (e) { showToast('Gagal menghapus jadwal', 'danger'); }
+        }
+
+        // ====== INIT ======
+        initChart();
+        fetchData();
+        fetchHistory();
+        fetchMoistureLog();
+        fetchSchedules();
+
+        setInterval(fetchData, 5000);
+        setInterval(fetchHistory, 30000);
+        setInterval(fetchMoistureLog, 300000); // 5 menit
+        setInterval(fetchSchedules, 60000);
+    </script>
+</body>
+</html>
